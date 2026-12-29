@@ -14,9 +14,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: . # Change to e.g. android if gradlew is inside a subfolder
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -30,23 +27,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
-      - name: Inspect repo root & grant gradlew permission
-        run: |
-          ls -la
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-          else
-            echo "No ./gradlew in working directory"
-            exit 1
-          fi
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure local.properties
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
+        run: gradle testDebugUnitTest --no-daemon
 
       - name: Build TV APK / AAB
-        run: ./gradlew assembleRelease
+        # Adjust to your flavor/task if needed, e.g. gradle assembleTvRelease
+        run: gradle assembleRelease --no-daemon
 
       - name: Decode release keystore (optional)
         env:
@@ -64,9 +57,9 @@ jobs:
         run: |
           if [ -f "android-release.keystore" ]; then
             BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
-            UNSIGNED_APK=$(find . -path "*/build/outputs/apk/*release*unsigned*.apk" | head -n 1)
-            ALIGNED_APK="app-tv-aligned.apk"
-            SIGNED_APK="app-tv-signed.apk"
+            UNSIGNED_APK=$(find app/build/outputs/apk -name "*release*unsigned*.apk" | head -n 1)
+            ALIGNED_APK="app/build/outputs/apk/release/app-tv-aligned.apk"
+            SIGNED_APK="app/build/outputs/apk/release/app-tv-signed.apk"
             if [ -n "$UNSIGNED_APK" ]; then
               "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
               "$BUILD_TOOLS/apksigner" sign \
@@ -85,6 +78,6 @@ jobs:
         with:
           name: android-tv-builds
           path: |
-            **/*.apk
-            **/*.aab
+            app/build/outputs/apk/**/*.apk
+            app/build/outputs/bundle/**/*.aab
           if-no-files-found: warn
